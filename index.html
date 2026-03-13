@@ -1,0 +1,537 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Source NAT</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;600;700&family=Inter:wght@300;400;500;600;700&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  :root {
+    --blue:   #38bdf8;
+    --green:  #4ade80;
+    --orange: #fb923c;
+    --red:    #f87171;
+    --purple: #a5b4fc;
+    --bg:     #080a0e;
+    --surface:#0d1117;
+    --border: #1a2030;
+    --muted:  #3d4f66;
+    --text:   #c8d3e0;
+  }
+
+  body {
+    background: var(--bg);
+    font-family: 'Inter', sans-serif;
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  .page {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 52px 24px 80px;
+  }
+
+  /* ── TITLE ── */
+  .title-block {
+    text-align: center;
+    margin-bottom: 44px;
+  }
+  h1 {
+    font-size: clamp(30px, 5vw, 52px);
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: #fff;
+    line-height: 1;
+  }
+  h1 span {
+    background: linear-gradient(120deg, var(--green) 0%, var(--blue) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  /* ── SCENE ── */
+  .scene-wrap { width: 100%; max-width: 900px; }
+
+  .scene {
+    position: relative;
+    width: 100%;
+    height: 340px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    overflow: visible;
+  }
+
+  .scene::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: 20px;
+    background-image:
+      linear-gradient(var(--border) 1px, transparent 1px),
+      linear-gradient(90deg, var(--border) 1px, transparent 1px);
+    background-size: 36px 36px;
+    opacity: 0.28;
+    mask-image: radial-gradient(ellipse 85% 85% at 50% 50%, black 30%, transparent 100%);
+    pointer-events: none;
+  }
+
+  /* ── NODES ── */
+  .node {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+    z-index: 2;
+  }
+  .node-box {
+    border-radius: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .node-box svg { width: 30px; height: 30px; }
+  .node-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+    color: var(--muted);
+    text-transform: uppercase;
+  }
+  .ip-chip {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 9.5px;
+    letter-spacing: 0.03em;
+    padding: 2px 8px;
+    border-radius: 99px;
+    margin-top: -2px;
+  }
+
+  .client { left: 36px; top: 50%; transform: translateY(-50%); }
+  .client .node-box { width: 64px; height: 64px; background: #060e1a; border: 1.5px solid #1e3a5f; box-shadow: 0 0 24px #0ea5e914; }
+  .client .node-box svg { color: var(--blue); }
+  .client .ip-chip { color: var(--blue); background: #0a1a2e; border: 1px solid #1e3a5f50; }
+
+  .router { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+  .router .node-box { width: 80px; height: 80px; border-radius: 50%; background: #060f09; border: 1.5px solid #166534; box-shadow: 0 0 36px #22c55e18; }
+  .router .node-box svg { width: 36px; height: 36px; color: var(--green); }
+  .router .ip-chip { color: var(--orange); background: #120a04; border: 1px solid #7c2d1250; }
+
+  .server { right: 36px; top: 50%; transform: translateY(-50%); }
+  .server .node-box { width: 64px; height: 64px; background: #07060f; border: 1.5px solid #312e81; box-shadow: 0 0 24px #818cf812; }
+  .server .node-box svg { color: var(--purple); }
+  .server .ip-chip { color: var(--purple); background: #0a0916; border: 1px solid #312e8150; }
+
+  /* ── WIRES ── */
+  .wires { position: absolute; inset: 0; pointer-events: none; z-index: 1; }
+  .wire  { position: absolute; top: 50%; height: 1.5px; }
+  .wire-l { left: 100px; width: calc(50% - 176px); background: linear-gradient(90deg, #1e3a5f70, #16653470); }
+  .wire-r { left: calc(50% + 40px); width: calc(50% - 188px); background: linear-gradient(90deg, #16653470, #312e8170); }
+  .dash   { position: absolute; top: calc(50% + 22px); height: 0; border-top: 1px dashed #181f2e; }
+  .dash-l { left: 100px; width: calc(50% - 176px); }
+  .dash-r { left: calc(50% + 40px); width: calc(50% - 188px); }
+
+  /* ── PACKET ── */
+  .packet {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 6;
+  }
+  .pbubble {
+    background: #0a1120;
+    border: 1px solid #1e2d45;
+    border-radius: 9px;
+    padding: 7px 12px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    line-height: 1.7;
+    white-space: nowrap;
+    text-align: center;
+    box-shadow: 0 6px 20px #00000060;
+  }
+  .pb-src  { color: var(--red); }
+  .pb-port { color: var(--muted); font-size: 9px; }
+  .pb-dst  { color: var(--purple); }
+
+  .pdot {
+    width: 9px; height: 9px;
+    border-radius: 50%;
+    background: var(--red);
+    box-shadow: 0 0 10px var(--red), 0 0 22px #f8717138;
+    transition: background 0.3s, box-shadow 0.3s;
+  }
+  .pdot.tx { background: var(--orange); box-shadow: 0 0 10px var(--orange), 0 0 22px #fb923c38; }
+
+  /* ── NAT RING ── */
+  .nat-ring {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%,-50%);
+    width: 102px; height: 102px;
+    border-radius: 50%;
+    border: 2px solid var(--green);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 4;
+  }
+
+  /* ── SNAT POPUP ── */
+  .snat-popup {
+    position: absolute; top: 50%; left: 50%;
+    transform: translate(-50%,-50%);
+    background: #020d05;
+    border: 1px solid #186030;
+    border-radius: 10px;
+    padding: 10px 18px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    line-height: 2;
+    text-align: center;
+    opacity: 0;
+    pointer-events: none;
+    white-space: nowrap;
+    margin-top: -105px;
+    z-index: 10;
+    box-shadow: 0 0 28px #22c55e22;
+  }
+  .sp-before { color: var(--red); }
+  .sp-arrow  { color: var(--green); font-size: 9px; letter-spacing: 0.1em; }
+  .sp-after  { color: var(--orange); }
+
+  /* ── INFO CARDS ── */
+  .info-grid {
+    width: 100%;
+    max-width: 900px;
+    margin-top: 44px;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 14px;
+  }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px 20px 22px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.25s, transform 0.25s, box-shadow 0.25s;
+    cursor: default;
+  }
+  .card:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 12px 36px #00000035;
+  }
+  .card::after {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    border-radius: 16px 16px 0 0;
+  }
+  .card.c-blue::after   { background: linear-gradient(90deg, transparent 5%, var(--blue) 50%, transparent 95%); }
+  .card.c-green::after  { background: linear-gradient(90deg, transparent 5%, var(--green) 50%, transparent 95%); }
+  .card.c-orange::after { background: linear-gradient(90deg, transparent 5%, var(--orange) 50%, transparent 95%); }
+  .card:hover.c-blue   { border-color: #1e3a5f; }
+  .card:hover.c-green  { border-color: #166534; }
+  .card:hover.c-orange { border-color: #7c2d12; }
+
+  .card-num {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    margin-bottom: 14px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .card-num::before {
+    content: '';
+    display: inline-block;
+    width: 20px; height: 1px;
+  }
+  .c-blue   .card-num { color: var(--blue);   }
+  .c-green  .card-num { color: var(--green);  }
+  .c-orange .card-num { color: var(--orange); }
+  .c-blue   .card-num::before { background: var(--blue);   }
+  .c-green  .card-num::before { background: var(--green);  }
+  .c-orange .card-num::before { background: var(--orange); }
+
+  .card-title {
+    font-size: 15px;
+    font-weight: 600;
+    color: #dde8f0;
+    margin-bottom: 10px;
+    line-height: 1.3;
+  }
+  .card-body {
+    font-size: 13px;
+    line-height: 1.75;
+    color: #526a7a;
+    font-weight: 400;
+  }
+  .card-body strong { color: #8faabf; font-weight: 500; }
+
+  /* ── CALLOUT ── */
+  .callout {
+    width: 100%;
+    max-width: 900px;
+    margin-top: 14px;
+    background: #05100a;
+    border: 1px solid #166534;
+    border-radius: 14px;
+    padding: 18px 24px;
+    display: flex;
+    align-items: flex-start;
+    gap: 14px;
+  }
+  .callout svg {
+    width: 20px; height: 20px;
+    flex-shrink: 0;
+    color: var(--green);
+    margin-top: 2px;
+    opacity: 0.8;
+  }
+  .callout-text {
+    font-size: 13px;
+    line-height: 1.75;
+    color: #4a7060;
+  }
+  .callout-text strong { color: var(--green); font-weight: 600; }
+
+  @media (max-width: 680px) {
+    .info-grid { grid-template-columns: 1fr; }
+    .scene { height: 300px; }
+    h1 { font-size: 28px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <!-- Title -->
+  <div class="title-block">
+    <h1>Jak funguje <span>Source NAT</span></h1>
+  </div>
+
+  <!-- Animation -->
+  <div class="scene-wrap">
+    <div class="scene" id="scene">
+      <div class="wires">
+        <div class="wire wire-l"></div>
+        <div class="wire wire-r"></div>
+        <div class="dash dash-l"></div>
+        <div class="dash dash-r"></div>
+      </div>
+
+      <div class="nat-ring" id="natRing"></div>
+
+      <div class="snat-popup" id="snatPopup">
+        <div class="sp-before">192.168.1.10:4821</div>
+        <div class="sp-arrow">↓ &nbsp; SNAT &nbsp; ↓</div>
+        <div class="sp-after">203.0.113.5:4821</div>
+      </div>
+
+      <div class="packet" id="packet">
+        <div class="pbubble">
+          <div class="pb-src" id="pbSrc">SRC: 192.168.1.10</div>
+          <div class="pb-port">:4821</div>
+          <div class="pb-dst">DST: 93.184.216.34</div>
+        </div>
+        <div class="pdot" id="pdot"></div>
+      </div>
+
+      <!-- Client -->
+      <div class="node client">
+        <div class="node-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="2" y="3" width="20" height="14" rx="2.5"/>
+            <path d="M8 21h8M12 17v4"/>
+          </svg>
+        </div>
+        <div class="ip-chip">192.168.1.10</div>
+        <div class="node-label">Klient</div>
+      </div>
+
+      <!-- Router -->
+      <div class="node router">
+        <div class="node-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M3 12h6M15 12h6M12 3v6M12 15v6"/>
+            <circle cx="3"  cy="12" r="1.5" fill="currentColor"/>
+            <circle cx="21" cy="12" r="1.5" fill="currentColor"/>
+            <circle cx="12" cy="3"  r="1.5" fill="currentColor"/>
+            <circle cx="12" cy="21" r="1.5" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="ip-chip">203.0.113.5</div>
+        <div class="node-label">NAT Router</div>
+      </div>
+
+      <!-- Server -->
+      <div class="node server">
+        <div class="node-box">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="2" y="2" width="20" height="8" rx="2.5"/>
+            <rect x="2" y="14" width="20" height="8" rx="2.5"/>
+            <circle cx="7" cy="6"  r="1" fill="currentColor"/>
+            <circle cx="7" cy="18" r="1" fill="currentColor"/>
+          </svg>
+        </div>
+        <div class="ip-chip">93.184.216.34</div>
+        <div class="node-label">Server</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Info cards -->
+  <div class="info-grid">
+    <div class="card c-blue">
+      <div class="card-num">01 · Odeslání</div>
+      <div class="card-title">Paket vychází z privátní adresy</div>
+      <div class="card-body">
+        Klient v lokální síti má <strong>privátní IP</strong> (192.168.x.x) — ta v internetu neexistuje a nedá se přes ni dovolat ven přímo.
+      </div>
+    </div>
+    <div class="card c-green">
+      <div class="card-num">02 · Překlad</div>
+      <div class="card-title">Router přepíše zdrojový IP</div>
+      <div class="card-body">
+        NAT router <strong>nahradí IP odesílatele</strong> svou veřejnou adresou a uloží si mapování do tabulky: <strong>port ↔ privátní IP</strong>.
+      </div>
+    </div>
+    <div class="card c-orange">
+      <div class="card-num">03 · Doručení</div>
+      <div class="card-title">Server vidí veřejný IP routeru</div>
+      <div class="card-body">
+        Paket dorazí s <strong>veřejnou adresou routeru</strong>. Lokální síť zůstane zcela skrytá — server o ní vůbec neví.
+      </div>
+    </div>
+  </div>
+
+  <!-- Callout -->
+  <div class="callout">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+      <circle cx="12" cy="12" r="10"/>
+      <path d="M12 8v4M12 16h.01"/>
+    </svg>
+    <div class="callout-text">
+      <strong>Proč to funguje takto?</strong> &nbsp;Jeden veřejný IP může obsluhovat tisíce zařízení v lokální síti. Když server odpoví, paket přijde na <strong>veřejný IP routeru</strong> — ten nahlédne do tabulky překladu, najde správný port a <strong>přepošle odpověď zpět klientovi</strong>, transparentně pro obě strany.
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const scene    = document.getElementById('scene');
+  const packet   = document.getElementById('packet');
+  const pdot     = document.getElementById('pdot');
+  const pbSrc    = document.getElementById('pbSrc');
+  const natRing  = document.getElementById('natRing');
+  const snatPop  = document.getElementById('snatPopup');
+
+  const lerp = (a,b,t) => a+(b-a)*t;
+  const ease = t => t<.5 ? 2*t*t : -1+(4-2*t)*t;
+
+  function animTo(x0, x1, dur, cb){
+    const t0 = performance.now();
+    (function go(now){
+      const raw = Math.min((now-t0)/dur, 1);
+      packet.style.left = lerp(x0, x1, ease(raw)) + 'px';
+      raw < 1 ? requestAnimationFrame(go) : cb&&cb();
+    })(t0);
+  }
+
+  function fadeTo(el, target, dur, cb){
+    const t0 = performance.now();
+    const from = parseFloat(el.style.opacity)||0;
+    (function go(now){
+      const t = Math.min((now-t0)/dur, 1);
+      el.style.opacity = lerp(from, target, ease(t));
+      t < 1 ? requestAnimationFrame(go) : cb&&cb();
+    })(t0);
+  }
+
+  function ring(){
+    natRing.style.transition = 'none';
+    natRing.style.opacity = '1';
+    natRing.style.transform = 'translate(-50%,-50%) scale(1)';
+    requestAnimationFrame(()=>{
+      natRing.style.transition = 'opacity .65s, transform .65s';
+      natRing.style.opacity = '0';
+      natRing.style.transform = 'translate(-50%,-50%) scale(1.8)';
+    });
+  }
+
+  function cx(el){
+    const sr = scene.getBoundingClientRect();
+    const er = el.getBoundingClientRect();
+    return er.left - sr.left + er.width/2;
+  }
+
+  function run(){
+    const cX = cx(document.querySelector('.client .node-box'));
+    const rX = cx(document.querySelector('.router .node-box'));
+    const sX = cx(document.querySelector('.server .node-box'));
+    const mY = scene.offsetHeight/2;
+    const pw = 148;
+
+    packet.style.opacity = '0';
+    packet.style.left = (cX - pw/2) + 'px';
+    packet.style.top  = (mY - 62) + 'px';
+    pdot.className = 'pdot';
+    pbSrc.textContent = 'SRC: 192.168.1.10';
+    pbSrc.style.color = '';
+    snatPop.style.opacity = '0';
+    natRing.style.opacity = '0';
+
+    setTimeout(()=>{
+      fadeTo(packet, 1, 200, ()=>{
+        animTo(cX-pw/2, rX-pw/2, 960, ()=>{
+          ring();
+          fadeTo(snatPop, 1, 200, ()=>{
+            setTimeout(()=>{
+              pbSrc.textContent = 'SRC: 203.0.113.5';
+              pbSrc.style.transition = 'color .3s';
+              pbSrc.style.color = 'var(--orange)';
+              pdot.classList.add('tx');
+              setTimeout(()=>{
+                fadeTo(snatPop, 0, 260, ()=>{
+                  animTo(rX-pw/2, sX-pw/2, 960, ()=>{
+                    setTimeout(()=>{
+                      fadeTo(packet, 0, 260, ()=>{
+                        pbSrc.style.color = '';
+                        setTimeout(run, 650);
+                      });
+                    }, 360);
+                  });
+                });
+              }, 560);
+            }, 260);
+          });
+        });
+      });
+    }, 300);
+  }
+
+  run();
+</script>
+</body>
+</html>
